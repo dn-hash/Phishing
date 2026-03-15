@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-    <div class="background-effects">
+    <div class="background-effects" aria-hidden="true">
         <div class="gradient-orb orb-1"></div>
         <div class="gradient-orb orb-2"></div>
         <div class="gradient-orb orb-3"></div>
@@ -19,13 +19,13 @@
     <div class="container">
         <header class="header">
             <div class="logo">
-                <span class="logo-icon">🛡️</span>
+                <span class="logo-icon" aria-hidden="true">🛡️</span>
                 <h1>Phishing Detector</h1>
             </div>
             <p class="tagline">ตรวจจับเว็บไซต์ฟิชชิ่งด้วย AI</p>
         </header>
         <main class="main-content">
-            <section class="input-section glass-card">
+            <section class="input-section glass-card" aria-label="ส่วนป้อน URL">
                 <h2>🔍 ตรวจสอบ URL</h2>
                 <div class="input-wrapper">
                     <input 
@@ -33,65 +33,86 @@
                         id="url-input" 
                         placeholder="วาง URL ที่ต้องการตรวจสอบ เช่น https://example.com"
                         autocomplete="off"
+                        aria-label="URL ที่ต้องการตรวจสอบ"
+                        spellcheck="false"
                     >
-                    <button id="scan-btn" class="scan-button">
+                    <button id="scan-btn" class="scan-button" aria-label="เริ่มสแกน URL">
                         <span class="btn-text">สแกน</span>
-                        <span class="btn-icon">→</span>
+                        <span class="btn-icon" aria-hidden="true">→</span>
                     </button>
+                    <button id="clear-btn" class="clear-button" aria-label="ล้างผลการสแกน" title="ล้างผล">✕</button>
                 </div>
                 <div class="quick-actions">
-                    <span class="hint">💡 ลองทดสอบ:</span>
-                    <button class="example-btn" data-url="https://google.com">google.com</button>
-                    <button class="example-btn danger" data-url="http://g00gle-secure-login.com/verify-account">ตัวอย่างฟิชชิ่ง</button>
+                    <span class="hint" aria-hidden="true">💡 ลองทดสอบ:</span>
+                    <button class="example-btn" data-url="https://google.com" aria-label="ทดสอบด้วย google.com">google.com</button>
+                    <button class="example-btn" data-url="https://bit.ly/abc123" aria-label="ทดสอบด้วย URL Shortener">URL Shortener</button>
+                    <button class="example-btn danger" data-url="http://g00gle-secure-login.com/verify-account" aria-label="ทดสอบด้วยตัวอย่างฟิชชิ่ง">ตัวอย่างฟิชชิ่ง</button>
                 </div>
             </section>
-            <section id="result-section" class="result-section hidden">
+            <section id="result-section" class="result-section hidden" aria-live="polite" aria-label="ผลการวิเคราะห์">
                 <div class="result-card glass-card">
-                    <div class="risk-meter">
+                    <div class="risk-meter" role="img" aria-label="มาตรความเสี่ยง">
                         <div class="meter-ring">
-                            <svg viewBox="0 0 200 200">
+                            <svg viewBox="0 0 200 200" aria-hidden="true">
                                 <circle class="meter-bg" cx="100" cy="100" r="85"></circle>
                                 <circle class="meter-fill" cx="100" cy="100" r="85" id="meter-circle"></circle>
                             </svg>
                             <div class="meter-center">
-                                <span class="score-value" id="score-value">0</span>
+                                <span class="score-value" id="score-value" aria-live="off">0</span>
                                 <span class="score-label">คะแนนเสี่ยง</span>
                             </div>
                         </div>
-                        <div class="risk-badge" id="risk-badge">
+                        <div class="risk-badge" id="risk-badge" role="status">
                             <span class="badge-icon"></span>
                             <span class="badge-text"></span>
                         </div>
                     </div>
                     <div class="analysis-details">
                         <h3>📊 ผลการวิเคราะห์</h3>
-                        <div class="analyzed-url" id="analyzed-url"></div>
-                        <div class="findings-list" id="findings-list"></div>
+                        <div class="analyzed-url" id="analyzed-url" aria-label="URL ที่วิเคราะห์"></div>
+                        <div class="findings-list" id="findings-list" role="list"></div>
                     </div>
                 </div>
             </section>
-            <section class="features-section">
-                <h2> วิเคราะห์อะไรบ้าง</h2>
+            <section id="history-section" class="history-section hidden" aria-label="ประวัติการสแกน">
+                <div class="history-header">
+                    <h2>🕒 ประวัติการสแกน</h2>
+                    <button class="clear-history-btn" onclick="clearHistory()" aria-label="ลบประวัติทั้งหมด">ลบทั้งหมด</button>
+                </div>
+                <div id="history-list" class="history-list glass-card"></div>
+            </section>
+            <section class="features-section" aria-label="ฟีเจอร์การวิเคราะห์">
+                <h2>🔎 วิเคราะห์อะไรบ้าง</h2>
                 <div class="features-grid">
                     <div class="feature-card glass-card">
-                        <span class="feature-icon">🔗</span>
+                        <span class="feature-icon" aria-hidden="true">🔗</span>
                         <h3>โครงสร้าง URL</h3>
                         <p>ตรวจสอบ subdomain มากเกินไป และความยาวผิดปกติ</p>
                     </div>
                     <div class="feature-card glass-card">
-                        <span class="feature-icon">⚠️</span>
+                        <span class="feature-icon" aria-hidden="true">⚠️</span>
                         <h3>คำน่าสงสัย</h3>
                         <p>ค้นหาคำที่พบบ่อยในฟิชชิ่ง เช่น login, verify, secure</p>
                     </div>
                     <div class="feature-card glass-card">
-                        <span class="feature-icon">🎭</span>
+                        <span class="feature-icon" aria-hidden="true">🎭</span>
                         <h3>Typosquatting</h3>
                         <p>ตรวจจับการพิมพ์ชื่อโดเมนผิด เช่น g00gle</p>
                     </div>
                     <div class="feature-card glass-card">
-                        <span class="feature-icon">🌐</span>
-                        <h3>IP & TLD</h3>
+                        <span class="feature-icon" aria-hidden="true">🌐</span>
+                        <h3>IP &amp; TLD</h3>
                         <p>ตรวจสอบการใช้ IP แทนโดเมน และ TLD เสี่ยง</p>
+                    </div>
+                    <div class="feature-card glass-card">
+                        <span class="feature-icon" aria-hidden="true">🔗</span>
+                        <h3>URL Shortener</h3>
+                        <p>ตรวจจับ bit.ly, tinyurl และบริการย่อ URL อื่นๆ</p>
+                    </div>
+                    <div class="feature-card glass-card">
+                        <span class="feature-icon" aria-hidden="true">🕒</span>
+                        <h3>ประวัติสแกน</h3>
+                        <p>บันทึกผลการสแกนล่าสุด 10 รายการไว้ใน browser</p>
                     </div>
                 </div>
             </section>

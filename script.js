@@ -2,22 +2,29 @@
  * Phishing Detection System
  * Analyzes URLs for potential phishing indicators
  */
+
 // ============================================
 // Configuration
 // ============================================
 const CONFIG = {
-    // Keywords commonly found in phishing URLs
-    suspiciousKeywords: [
+    // Keywords that are suspicious in hostname only
+    hostnameKeywords: [
         'login', 'signin', 'sign-in', 'verify', 'verification', 'secure',
-        'update', 'confirm', 'account', 'password', 'banking', 'wallet',
+        'update', 'confirm', 'password', 'banking', 'wallet',
         'authenticate', 'validate', 'suspend', 'unusual', 'activity',
-        'limited', 'expire', 'urgent', 'immediately', 'click'
+        'limited', 'expire', 'urgent', 'immediately', 'account-verify'
+    ],
+    // Keywords that are suspicious in path/query (less severe)
+    pathKeywords: [
+        'verify-account', 'confirm-identity', 'reset-password',
+        'suspended', 'unlock-account'
     ],
     // Known brand names often targeted
     targetedBrands: [
         'google', 'facebook', 'apple', 'microsoft', 'amazon', 'paypal',
         'netflix', 'instagram', 'twitter', 'linkedin', 'dropbox', 'adobe',
-        'spotify', 'steam', 'chase', 'wellsfargo', 'bankofamerica'
+        'spotify', 'steam', 'chase', 'wellsfargo', 'bankofamerica',
+        'youtube', 'tiktok', 'line', 'truemoney', 'kasikorn', 'krungthai'
     ],
     // Common typosquatting patterns
     typoPatterns: [
@@ -32,25 +39,48 @@ const CONFIG = {
     // Suspicious TLDs often used in phishing
     suspiciousTLDs: [
         'xyz', 'top', 'club', 'online', 'site', 'website', 'space',
-        'info', 'click', 'link', 'work', 'tk', 'ml', 'ga', 'cf', 'gq'
+        'info', 'click', 'link', 'work', 'tk', 'ml', 'ga', 'cf', 'gq',
+        'pw', 'cc', 'su', 'to', 'ws'
     ],
     // Trusted TLDs (lower risk)
-    trustedTLDs: ['com', 'org', 'net', 'edu', 'gov', 'co', 'io']
+    trustedTLDs: ['com', 'org', 'net', 'edu', 'gov', 'co', 'io', 'ac', 'go'],
+    // Known safe domains
+    safeDomains: [
+        'google.com', 'google.co.th', 'google.co.uk',
+        'facebook.com', 'microsoft.com', 'apple.com',
+        'amazon.com', 'youtube.com', 'github.com',
+        'wikipedia.org', 'mozilla.org', 'stackoverflow.com',
+        'paypal.com', 'twitter.com', 'instagram.com',
+        'linkedin.com', 'netflix.com', 'spotify.com',
+        'line.me', 'kasikornbank.com', 'ktb.co.th',
+        'scb.co.th', 'bangkokbank.com', 'krungthai.com'
+    ],
+    // URL Shortener services
+    urlShorteners: [
+        'bit.ly', 'tinyurl.com', 'goo.gl', 't.co', 'ow.ly',
+        'short.link', 'buff.ly', 'rebrand.ly', 'cutt.ly',
+        'tiny.cc', 'is.gd', 'v.gd', 'shorturl.at', 'rb.gy'
+    ]
 };
+
 // ============================================
 // DOM Elements
 // ============================================
 const elements = {
     urlInput: document.getElementById('url-input'),
     scanBtn: document.getElementById('scan-btn'),
+    clearBtn: document.getElementById('clear-btn'),
     resultSection: document.getElementById('result-section'),
     meterCircle: document.getElementById('meter-circle'),
     scoreValue: document.getElementById('score-value'),
     riskBadge: document.getElementById('risk-badge'),
     analyzedUrl: document.getElementById('analyzed-url'),
     findingsList: document.getElementById('findings-list'),
-    exampleBtns: document.querySelectorAll('.example-btn')
+    exampleBtns: document.querySelectorAll('.example-btn'),
+    historyList: document.getElementById('history-list'),
+    historySection: document.getElementById('history-section')
 };
+
 // ============================================
 // Event Listeners
 // ============================================
@@ -58,12 +88,18 @@ elements.scanBtn.addEventListener('click', handleScan);
 elements.urlInput.addEventListener('keypress', (e) => {
     if (e.key === 'Enter') handleScan();
 });
+elements.urlInput.addEventListener('input', () => {
+    // Reset border color on new input
+    elements.urlInput.style.borderColor = '';
+});
+elements.clearBtn.addEventListener('click', handleClear);
 elements.exampleBtns.forEach(btn => {
     btn.addEventListener('click', () => {
         elements.urlInput.value = btn.dataset.url;
         handleScan();
     });
 });
+
 // ============================================
 // Main Functions
 // ============================================
@@ -73,33 +109,69 @@ async function handleScan() {
         shakeInput();
         return;
     }
+
+    // Validate that it looks like a URL before proceeding
+    if (!isLikelyUrl(url)) {
+        shakeInput('ข้อความนี้ไม่ใช่ URL ที่ถูกต้อง');
+        return;
+    }
+
     // Add loading state
     elements.scanBtn.classList.add('loading');
+    elements.scanBtn.disabled = true;
+
     // Simulate processing delay for better UX
     await sleep(800);
+
     // Analyze the URL
     const result = analyzeUrl(url);
+
     // Display results
     displayResults(result);
+
+    // Save to history
+    saveToHistory(result);
+    renderHistory();
+
     // Remove loading state
     elements.scanBtn.classList.remove('loading');
+    elements.scanBtn.disabled = false;
 }
+
+function handleClear() {
+    elements.urlInput.value = '';
+    elements.resultSection.classList.add('hidden');
+    elements.urlInput.focus();
+}
+
+function isLikelyUrl(str) {
+    // Check if string looks like a URL (has a dot and no spaces)
+    if (str.includes(' ')) return false;
+    // Accept with or without protocol
+    const withProtocol = str.startsWith('http://') || str.startsWith('https://') || str.startsWith('ftp://');
+    if (withProtocol) return true;
+    // Accept domain-like patterns: something.tld
+    return /^[a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z]{2,})+/.test(str);
+}
+
 function analyzeUrl(url) {
     const findings = [];
     let riskScore = 0;
+
     // Normalize URL
     let normalizedUrl = url.toLowerCase();
     if (!normalizedUrl.startsWith('http://') && !normalizedUrl.startsWith('https://')) {
         normalizedUrl = 'https://' + normalizedUrl;
     }
+
     let parsedUrl;
     try {
         parsedUrl = new URL(normalizedUrl);
     } catch (e) {
         return {
             url: url,
-            score: 50,
-            level: 'medium',
+            score: 0,
+            level: 'safe',
             findings: [{
                 type: 'negative',
                 icon: '❌',
@@ -107,9 +179,27 @@ function analyzeUrl(url) {
             }]
         };
     }
+
     const hostname = parsedUrl.hostname;
     const pathname = parsedUrl.pathname;
+    const searchParams = parsedUrl.search;
     const fullUrl = parsedUrl.href;
+
+    // ========================================
+    // Check 0: Known Safe Domains (early exit bonus)
+    // ========================================
+    const isKnownSafe = CONFIG.safeDomains.some(
+        domain => hostname === domain || hostname.endsWith('.' + domain)
+    );
+    if (isKnownSafe) {
+        riskScore -= 30;
+        findings.unshift({
+            type: 'positive',
+            icon: '🏢',
+            text: 'เป็นโดเมนที่รู้จักและน่าเชื่อถือ'
+        });
+    }
+
     // ========================================
     // Check 1: HTTPS
     // ========================================
@@ -127,6 +217,7 @@ function analyzeUrl(url) {
             text: 'ไม่ใช้ HTTPS - การเชื่อมต่อไม่ปลอดภัย'
         });
     }
+
     // ========================================
     // Check 2: IP Address instead of domain
     // ========================================
@@ -139,8 +230,24 @@ function analyzeUrl(url) {
             text: 'ใช้ IP Address แทนชื่อโดเมน - พฤติกรรมน่าสงสัย'
         });
     }
+
     // ========================================
-    // Check 3: Suspicious TLD
+    // Check 3: URL Shortener
+    // ========================================
+    const isShortener = CONFIG.urlShorteners.some(
+        s => hostname === s || hostname.endsWith('.' + s)
+    );
+    if (isShortener) {
+        riskScore += 20;
+        findings.push({
+            type: 'warning',
+            icon: '🔗',
+            text: `ใช้ URL Shortener (${hostname}) - ไม่สามารถเห็น URL จริงได้`
+        });
+    }
+
+    // ========================================
+    // Check 4: Suspicious TLD
     // ========================================
     const tld = hostname.split('.').pop();
     if (CONFIG.suspiciousTLDs.includes(tld)) {
@@ -157,20 +264,23 @@ function analyzeUrl(url) {
             text: `ใช้ TLD ที่น่าเชื่อถือ (.${tld})`
         });
     }
+
     // ========================================
-    // Check 4: Too many subdomains
+    // Check 5: Too many subdomains
     // ========================================
-    const subdomains = hostname.split('.').length - 2;
-    if (subdomains > 2) {
+    const parts = hostname.split('.');
+    const subdomainCount = parts.length - 2;
+    if (subdomainCount > 2) {
         riskScore += 15;
         findings.push({
             type: 'warning',
             icon: '📊',
-            text: `มี subdomain มากเกินไป (${subdomains} ระดับ) - อาจใช้ซ่อน domain จริง`
+            text: `มี subdomain มากเกินไป (${subdomainCount} ระดับ) - อาจใช้ซ่อน domain จริง`
         });
     }
+
     // ========================================
-    // Check 5: URL length
+    // Check 6: URL length
     // ========================================
     if (fullUrl.length > 100) {
         riskScore += 10;
@@ -180,57 +290,65 @@ function analyzeUrl(url) {
             text: `URL ยาวผิดปกติ (${fullUrl.length} ตัวอักษร)`
         });
     }
+
     // ========================================
-    // Check 6: Suspicious keywords
+    // Check 7: Suspicious keywords (hostname only — NOT full URL)
     // ========================================
-    const foundKeywords = [];
-    CONFIG.suspiciousKeywords.forEach(keyword => {
-        if (fullUrl.includes(keyword)) {
-            foundKeywords.push(keyword);
-        }
-    });
-    if (foundKeywords.length > 0) {
-        riskScore += Math.min(foundKeywords.length * 8, 25);
+    const foundHostnameKeywords = CONFIG.hostnameKeywords.filter(kw => hostname.includes(kw));
+    if (foundHostnameKeywords.length > 0) {
+        riskScore += Math.min(foundHostnameKeywords.length * 10, 30);
         findings.push({
             type: 'warning',
             icon: '⚠️',
-            text: `พบคำน่าสงสัย: ${foundKeywords.join(', ')}`
+            text: `พบคำน่าสงสัยในชื่อโดเมน: ${foundHostnameKeywords.join(', ')}`
         });
     }
+
+    // Check path-level keywords (lower score)
+    const pathToCheck = (pathname + searchParams).toLowerCase();
+    const foundPathKeywords = CONFIG.pathKeywords.filter(kw => pathToCheck.includes(kw));
+    if (foundPathKeywords.length > 0 && !isKnownSafe) {
+        riskScore += Math.min(foundPathKeywords.length * 5, 15);
+        findings.push({
+            type: 'warning',
+            icon: '📂',
+            text: `พบคำน่าสงสัยใน path: ${foundPathKeywords.join(', ')}`
+        });
+    }
+
     // ========================================
-    // Check 7: Typosquatting
+    // Check 8: Typosquatting (fixed — no duplicates)
     // ========================================
     const typosquatResults = checkTyposquatting(hostname);
-    if (typosquatResults.length > 0) {
+    if (typosquatResults.length > 0 && !isKnownSafe) {
         riskScore += 35;
-        typosquatResults.forEach(result => {
+        // Show only the most relevant finding per brand
+        const uniqueBrands = [...new Map(typosquatResults.map(r => [r.brand, r])).values()];
+        uniqueBrands.forEach(r => {
             findings.push({
                 type: 'negative',
                 icon: '🎭',
-                text: `Typosquatting: อาจเลียนแบบ "${result.brand}" (พบ: ${result.found})`
+                text: `Typosquatting: อาจเลียนแบบ "${r.brand}" (พบ: ${r.found})`
             });
         });
     }
+
     // ========================================
-    // Check 8: Special characters in URL
+    // Check 9: Special characters in URL
     // ========================================
-    const specialChars = ['@', '=', '&', '%', '//'];
-    let foundSpecialChars = [];
-    specialChars.forEach(char => {
-        if (pathname.includes(char)) {
-            foundSpecialChars.push(char);
-        }
-    });
-    if (foundSpecialChars.length > 2) {
-        riskScore += 10;
+    const suspiciousChars = ['@'];
+    const foundSuspicious = suspiciousChars.filter(c => pathname.includes(c) || parsedUrl.username);
+    if (foundSuspicious.length > 0 || parsedUrl.username) {
+        riskScore += 25;
         findings.push({
-            type: 'warning',
+            type: 'negative',
             icon: '🔣',
-            text: 'มีตัวอักษรพิเศษมากในเส้นทาง URL'
+            text: 'มีตัวอักษร "@" ใน URL — อาจใช้หลอก redirect ปลายทาง'
         });
     }
+
     // ========================================
-    // Check 9: Dash abuse in domain
+    // Check 10: Dash abuse in domain
     // ========================================
     const dashCount = (hostname.match(/-/g) || []).length;
     if (dashCount > 2) {
@@ -241,28 +359,19 @@ function analyzeUrl(url) {
             text: `มีเครื่องหมาย "-" มากเกินไปในโดเมน (${dashCount} ตัว)`
         });
     }
+
     // ========================================
-    // Check 10: Known safe domains
+    // Finalize score
     // ========================================
-    const safeDomains = ['google.com', 'facebook.com', 'microsoft.com', 'apple.com', 'amazon.com'];
-    const isKnownSafe = safeDomains.some(domain => hostname === domain || hostname.endsWith('.' + domain));
-    if (isKnownSafe) {
-        riskScore = Math.max(0, riskScore - 30);
-        findings.unshift({
-            type: 'positive',
-            icon: '🏢',
-            text: 'เป็นโดเมนจากบริษัทที่รู้จักและน่าเชื่อถือ'
-        });
-    }
-    // Cap the score at 100
     riskScore = Math.min(100, Math.max(0, riskScore));
-    // Determine risk level
+
     let level;
     if (riskScore <= 10) level = 'safe';
     else if (riskScore <= 30) level = 'low';
     else if (riskScore <= 50) level = 'medium';
     else if (riskScore <= 75) level = 'high';
     else level = 'danger';
+
     return {
         url: fullUrl,
         score: riskScore,
@@ -270,67 +379,80 @@ function analyzeUrl(url) {
         findings: findings
     };
 }
+
 function checkTyposquatting(hostname) {
     const results = [];
+    const seenBrands = new Set();
+
     CONFIG.targetedBrands.forEach(brand => {
-        // Check for typo variations
-        CONFIG.typoPatterns.forEach(pattern => {
+        if (seenBrands.has(brand)) return;
+
+        // 1. Check for character-substitution typos
+        let foundTypo = false;
+        for (const pattern of CONFIG.typoPatterns) {
             const typoVersion = brand.replace(new RegExp(pattern.original, 'g'), pattern.fake);
-            if (hostname.includes(typoVersion) && !hostname.includes(brand)) {
-                results.push({
-                    brand: brand,
-                    found: typoVersion
-                });
+            if (typoVersion !== brand && hostname.includes(typoVersion) && !hostname.includes(brand)) {
+                results.push({ brand, found: typoVersion });
+                seenBrands.add(brand);
+                foundTypo = true;
+                break;
             }
-        });
-        // Check for brand name in subdomain (suspicious pattern)
-        if (hostname.includes(brand) && !hostname.endsWith(brand + '.com') && !hostname.endsWith(brand + '.co')) {
-            // Check if it's not the real domain
-            const isRealDomain = hostname === brand + '.com' ||
-                hostname.endsWith('.' + brand + '.com');
-            if (!isRealDomain) {
-                results.push({
-                    brand: brand,
-                    found: 'ใช้ชื่อแบรนด์ใน subdomain'
-                });
+        }
+
+        if (foundTypo) return;
+
+        // 2. Check if brand appears in hostname but isn't the legitimate domain
+        if (hostname.includes(brand)) {
+            const legitimateDomains = [
+                brand + '.com',
+                brand + '.co.th',
+                brand + '.co',
+                brand + '.org',
+                brand + '.net',
+                brand + '.io'
+            ];
+            const isLegitimate = legitimateDomains.some(
+                legit => hostname === legit || hostname.endsWith('.' + legit)
+            );
+            if (!isLegitimate) {
+                results.push({ brand, found: `ใช้ชื่อ "${brand}" ใน domain ที่ไม่ใช่เจ้าของจริง` });
+                seenBrands.add(brand);
             }
         }
     });
+
     return results;
 }
+
+// ============================================
+// Display Functions
+// ============================================
 function displayResults(result) {
-    // Show result section
     elements.resultSection.classList.remove('hidden');
-    // Scroll to results
     elements.resultSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    // Update analyzed URL
     elements.analyzedUrl.textContent = result.url;
-    // Animate score
     animateScore(result.score);
-    // Update meter color based on level
     updateMeterColor(result.level, result.score);
-    // Update risk badge
     updateRiskBadge(result.level);
-    // Display findings
     displayFindings(result.findings);
 }
+
 function animateScore(targetScore) {
     let currentScore = 0;
     const duration = 1000;
     const startTime = performance.now();
+
     function update(currentTime) {
         const elapsed = currentTime - startTime;
         const progress = Math.min(elapsed / duration, 1);
-        // Easing function
         const easeOut = 1 - Math.pow(1 - progress, 3);
         currentScore = Math.round(targetScore * easeOut);
         elements.scoreValue.textContent = currentScore;
-        if (progress < 1) {
-            requestAnimationFrame(update);
-        }
+        if (progress < 1) requestAnimationFrame(update);
     }
     requestAnimationFrame(update);
 }
+
 function updateMeterColor(level, score) {
     const colors = {
         safe: '#10b981',
@@ -339,12 +461,12 @@ function updateMeterColor(level, score) {
         high: '#f97316',
         danger: '#ef4444'
     };
-    // Calculate stroke offset (534 is the full circumference)
     const offset = 534 - (534 * score / 100);
     elements.meterCircle.style.stroke = colors[level];
     elements.meterCircle.style.strokeDashoffset = offset;
     elements.scoreValue.style.color = colors[level];
 }
+
 function updateRiskBadge(level) {
     const badges = {
         safe: { icon: '✅', text: 'ปลอดภัย' },
@@ -360,12 +482,13 @@ function updateRiskBadge(level) {
         <span class="badge-text">${badge.text}</span>
     `;
 }
+
 function displayFindings(findings) {
     elements.findingsList.innerHTML = '';
     findings.forEach((finding, index) => {
         const item = document.createElement('div');
         item.className = `finding-item ${finding.type}`;
-        item.style.animationDelay = `${index * 100}ms`;
+        item.style.animationDelay = `${index * 80}ms`;
         item.innerHTML = `
             <span class="finding-icon">${finding.icon}</span>
             <span class="finding-text">${finding.text}</span>
@@ -373,21 +496,105 @@ function displayFindings(findings) {
         elements.findingsList.appendChild(item);
     });
 }
+
+// ============================================
+// History Functions
+// ============================================
+const HISTORY_KEY = 'phishing_scan_history';
+const MAX_HISTORY = 10;
+
+function loadHistory() {
+    try {
+        return JSON.parse(localStorage.getItem(HISTORY_KEY)) || [];
+    } catch {
+        return [];
+    }
+}
+
+function saveToHistory(result) {
+    const history = loadHistory();
+    const entry = {
+        url: result.url,
+        score: result.score,
+        level: result.level,
+        time: new Date().toISOString()
+    };
+    // Avoid duplicate consecutive entries
+    if (history.length > 0 && history[0].url === entry.url) return;
+    history.unshift(entry);
+    if (history.length > MAX_HISTORY) history.pop();
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+}
+
+function renderHistory() {
+    const history = loadHistory();
+    if (history.length === 0) {
+        elements.historySection.classList.add('hidden');
+        return;
+    }
+    elements.historySection.classList.remove('hidden');
+    elements.historyList.innerHTML = '';
+
+    history.forEach(entry => {
+        const levelIcons = { safe: '✅', low: '🟢', medium: '🟡', high: '🟠', danger: '🔴' };
+        const time = new Date(entry.time).toLocaleString('th-TH', {
+            hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short'
+        });
+        const item = document.createElement('div');
+        item.className = 'history-item';
+        item.innerHTML = `
+            <span class="history-icon">${levelIcons[entry.level] || '❓'}</span>
+            <div class="history-details">
+                <span class="history-url" title="${entry.url}">${entry.url}</span>
+                <span class="history-meta">คะแนน: <strong>${entry.score}</strong> · ${time}</span>
+            </div>
+            <button class="history-rescan" aria-label="สแกนซ้ำ ${entry.url}" data-url="${entry.url}">↻</button>
+        `;
+        item.querySelector('.history-rescan').addEventListener('click', () => {
+            elements.urlInput.value = entry.url;
+            handleScan();
+        });
+        elements.historyList.appendChild(item);
+    });
+}
+
+function clearHistory() {
+    localStorage.removeItem(HISTORY_KEY);
+    renderHistory();
+}
+
 // ============================================
 // Utility Functions
 // ============================================
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
-function shakeInput() {
+
+function shakeInput(message = '') {
+    elements.urlInput.style.animation = 'none';
+    elements.urlInput.offsetHeight; // reflow
     elements.urlInput.style.animation = 'shake 0.5s ease';
     elements.urlInput.style.borderColor = 'var(--risk-danger)';
+
+    if (message) {
+        let errEl = document.getElementById('url-error');
+        if (!errEl) {
+            errEl = document.createElement('p');
+            errEl.id = 'url-error';
+            errEl.className = 'url-error-msg';
+            elements.urlInput.parentNode.insertAdjacentElement('afterend', errEl);
+        }
+        errEl.textContent = '⚠️ ' + message;
+        setTimeout(() => { if (errEl) errEl.remove(); }, 3000);
+    }
+
     setTimeout(() => {
         elements.urlInput.style.animation = '';
         elements.urlInput.style.borderColor = '';
     }, 500);
 }
-// Add shake animation
+
+// Add shake animation dynamically
 const style = document.createElement('style');
 style.textContent = `
     @keyframes shake {
@@ -397,3 +604,8 @@ style.textContent = `
     }
 `;
 document.head.appendChild(style);
+
+// ============================================
+// Initialize
+// ============================================
+renderHistory();
